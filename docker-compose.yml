@@ -1,0 +1,126 @@
+version: '3.8'
+
+services:
+  # =====================================================
+  # Backend API (FastAPI)
+  # =====================================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: customer-service-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://customer_service_user:password@postgres:5432/customer_service_db
+      - REDIS_URL=redis://redis:6379/0
+      - QDRANT_HOST=qdrant
+      - QDRANT_PORT=6333
+    env_file:
+      - .env
+    depends_on:
+      - postgres
+      - redis
+      - qdrant
+    volumes:
+      - ./backend:/app
+    networks:
+      - customer-service-network
+    restart: unless-stopped
+
+  # =====================================================
+  # Frontend (React)
+  # =====================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: customer-service-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_URL=http://localhost:8000
+      - VITE_WS_URL=ws://localhost:8000
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - customer-service-network
+    restart: unless-stopped
+
+  # =====================================================
+  # PostgreSQL Database
+  # =====================================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: customer-service-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=customer_service_user
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=customer_service_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - customer-service-network
+    restart: unless-stopped
+
+  # =====================================================
+  # Redis (Session Management & Caching)
+  # =====================================================
+  redis:
+    image: redis:7-alpine
+    container_name: customer-service-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - customer-service-network
+    restart: unless-stopped
+
+  # =====================================================
+  # Qdrant Vector Database (Knowledge Base)
+  # =====================================================
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: customer-service-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - customer-service-network
+    restart: unless-stopped
+
+  # =====================================================
+  # PgAdmin (Database Management - Development Only)
+  # =====================================================
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: customer-service-pgadmin
+    ports:
+      - "5050:80"
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=admin@example.com
+      - PGADMIN_DEFAULT_PASSWORD=admin
+    depends_on:
+      - postgres
+    networks:
+      - customer-service-network
+    profiles:
+      - dev
+
+volumes:
+  postgres_data:
+  redis_data:
+  qdrant_data:
+
+networks:
+  customer-service-network:
+    driver: bridge
